@@ -427,7 +427,7 @@ function toast(msg){
 // ============ 全域狀態 ============
 const S = {
   view:'home',
-  quiz:null, study:null, calc:null,
+  quiz:null, study:null, calc:null, browse:null,
   expl:{ type:'選擇', chapter:'全部', q:'', flag:'all', page:1 },
   wbPage:1,
 };
@@ -507,6 +507,12 @@ function viewHome(){
       <h3>計算題抽選</h3>
       <p>${SUMMARY.type?SUMMARY.type['計算']:''} 題，依熟練度加權、避免短期重複，附報表式解答與 PDF。</p>
       <button class="go" data-act="go" data-val="calc-setup">立即抽題</button>
+    </div>
+    <div class="mode-card">
+      <span class="tag">上課速覽</span>
+      <h3>計算題瀏覽</h3>
+      <p>${SUMMARY.type?SUMMARY.type['計算']:''} 題計算題依章節排序，題目＋報表式解答直接顯示，免翻卡、免抽題。</p>
+      <button class="go" data-act="go" data-val="browse-setup">直接瀏覽</button>
     </div>
     <div class="mode-card">
       <span class="tag">錯題重練</span>
@@ -876,6 +882,71 @@ function calcPage(q){
   let n=0;
   for(const x of QUESTIONS){ if(isPending(x)) continue; if(x.type==='計算') n++; if(x.no===q.no) return n; }
   return 1;
+}
+
+// ============ 計算題瀏覽（上課速覽） ============
+function calcBrowseList(ch){
+  let list=QUESTIONS.filter(q=>q.type==='計算');
+  if(ch&&ch!=='全部') list=list.filter(q=>q.chapter===ch);
+  return list;
+}
+function viewBrowseSetup(){
+  const all=QUESTIONS.filter(q=>q.type==='計算');
+  const pend=all.filter(isPending).length;
+  return `
+  <button class="back" data-act="go" data-val="home">← 返回首頁</button>
+  <div class="panel">
+    <h2>計算題瀏覽．設定</h2>
+    <div class="field">
+      <label>章節範圍（共 ${all.length} 題，含待核對 ${pend} 題）</label>
+      <div class="chips" id="browseCh">
+        ${CH.map((c,i)=>`<button class="chip ${i===0?'on':''}" data-act="browseCh" data-val="${c}">${c}</button>`).join('')}
+      </div>
+    </div>
+    <div class="card" style="box-shadow:none;margin:0 0 14px;padding:12px">
+      <div class="prog-list">
+        ${CHS.map(ch=>{ const n=all.filter(q=>q.chapter===ch).length;
+          return `<div class="pl-row"><div class="pl-name">${ch}</div>
+            <div class="bar"><i style="width:${all.length?Math.round(n/all.length*100):0}%"></i></div>
+            <div class="pl-num">${n} 題</div></div>`; }).join('')}
+      </div>
+    </div>
+    <button class="btn-primary" data-act="startBrowse" style="width:100%;font-size:17px;padding:15px">開始瀏覽</button>
+    <div class="kbd-hint">題目與解答直接顯示，依題號排序；鍵盤 ← → 換題，Esc 返回。</div>
+  </div>`;
+}
+
+function viewBrowsePlay(){
+  const b=S.browse; const q=byNo(b.nos[b.idx]); const total=b.nos.length;
+  const pend=isPending(q); const pageNo=calcPage(q);
+  return `
+  <button class="back" data-act="go" data-val="home">← 結束並返回</button>
+  <div class="hud">
+    <div class="score">第 ${b.idx+1} / ${total} 題</div>
+    <div class="combo" style="color:var(--teal-deep)">計算題瀏覽</div>
+    <div class="prog"><i style="width:${Math.round(b.idx/total*100)}%"></i></div>
+    <div class="ptext">${esc(q.chapter)}</div>
+  </div>
+  <div class="qcard">
+    <div class="qmeta">
+      <span class="badge chapter">${esc(q.chapter)}</span>
+      <span class="badge no">${esc(q.no)}</span>
+      <span class="badge type">計算題</span>
+      ${pend?'<span class="badge src-待核对">待核對</span>':srcBadge(q)}
+    </div>
+    <div class="qtext-wrap">${renderQText(q)}</div>
+    ${pend
+      ? `<div class="pend-note">待核對：解答本未拍到本題解答。</div>`
+      : `<div class="ans-bar"><span class="t">解答</span><span class="grow"></span>
+        <button data-act="font">字級：${fontLabel()}</button>
+        <button data-act="copyAns">複製解答</button></div>
+        <div class="ans fs-${settings().calcFont}">${renderCalcAnswer(q, pageNo)}</div>`}
+    <div class="next-row">
+      <button class="btn-ghost btn-sm" data-act="browsePrev" ${b.idx<=0?'disabled':''}>← 上一題</button>
+      <button class="btn-ghost btn-sm" data-act="wbAdd" data-no="${esc(q.no)}">加入複習</button>
+      <button class="btn-primary" data-act="browseNext" ${b.idx+1>=total?'disabled':''}>下一題 →</button>
+    </div>
+  </div>`;
 }
 
 // ---------- 題目排版 ----------
@@ -1623,11 +1694,13 @@ function render(){
   else if(v==='study-play') app.innerHTML=viewStudyPlay();
   else if(v==='calc-setup') app.innerHTML=viewCalcSetup();
   else if(v==='calc-play') app.innerHTML=viewCalcPlay();
+  else if(v==='browse-setup') app.innerHTML=viewBrowseSetup();
+  else if(v==='browse-play') app.innerHTML=viewBrowsePlay();
   else if(v==='wrongbook') app.innerHTML=viewWrongbook();
   else if(v==='explainer') app.innerHTML=viewExplainer();
   else app.innerHTML=viewHome();
 }
-function goHome(){ S.quiz=null; S.study=null; S.calc=null; S.view='home'; render(); }
+function goHome(){ S.quiz=null; S.study=null; S.calc=null; S.browse=null; S.view='home'; render(); }
 
 // ============ 事件 ============
 document.getElementById('app').addEventListener('click', e=>{
@@ -1638,6 +1711,7 @@ document.getElementById('app').addEventListener('click', e=>{
       const t=val;
       if(t==='home'){ goHome(); return; }
       if(t==='calc-setup'){ S.calc={ current:null, count:0, chapter:'全部', recent:[], flipped:false }; }
+      if(t==='browse-setup'){ S.browse={ chapter:'全部', nos:[], idx:0 }; }
       if(t==='wrongbook') S.wbPage=1;
       if(t==='explainer') S.expl.page=1;
       S.view=t; render(); return;
@@ -1732,7 +1806,7 @@ document.getElementById('app').addEventListener('click', e=>{
       saveSetting('calcFont', next); render(); return;
     }
     case 'copyAns': {
-      const q = byNo(S.calc.current);
+      const q = S.view==='browse-play' ? byNo(S.browse.nos[S.browse.idx]) : byNo(S.calc.current);
       const txt = (q.chapter+' '+q.no+'\n'+q.text+'\n\n【解答】\n'+(q.answer||''));
       navigator.clipboard?.writeText(txt).then(()=>toast('已複製題目與解答'),()=>toast('複製失敗'));
       return;
@@ -1741,6 +1815,25 @@ document.getElementById('app').addEventListener('click', e=>{
       if(!S.calc) S.calc={ current:null, count:0, chapter:'全部', recent:[], flipped:false };
       if(S.calc.current){ S.calc.flipped=false; }
       doDraw(); return;
+    }
+    case 'browseCh': {
+      const box=el.parentElement; box.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));
+      el.classList.add('on');
+      if(S.browse) S.browse.chapter=val;
+      return;
+    }
+    case 'startBrowse': {
+      const ch=(document.querySelector('#browseCh .chip.on')||{}).dataset?.val || '全部';
+      const list=calcBrowseList(ch);
+      if(!list.length){ toast('這個範圍目前沒有計算題'); return; }
+      S.browse={ chapter:ch, nos:list.map(q=>q.no), idx:0 };
+      S.view='browse-play'; render(); return;
+    }
+    case 'browsePrev': {
+      if(S.browse.idx>0){ S.browse.idx--; render(); } return;
+    }
+    case 'browseNext': {
+      if(S.browse.idx<S.browse.nos.length-1){ S.browse.idx++; render(); } return;
     }
     case 'wbAdd': wbAdd(el.dataset.no); return;
     case 'wbDel': wbRemove(el.dataset.no); render(); return;
@@ -1805,6 +1898,10 @@ document.addEventListener('keydown', e=>{
   } else if(S.view==='calc-play'){
     if(k===' '){ e.preventDefault(); S.calc.flipped=true; render(); }
     else if(k==='Enter'){ e.preventDefault(); S.calc.flipped=false; doDraw(); }
+  } else if(S.view==='browse-play'){
+    if(k==='ArrowLeft'){ e.preventDefault(); if(S.browse.idx>0){ S.browse.idx--; render(); } }
+    else if(k==='ArrowRight'||k==='Enter'){ e.preventDefault(); if(S.browse.idx<S.browse.nos.length-1){ S.browse.idx++; render(); } }
+    else if(k==='Escape'){ goHome(); }
   } else if(S.view==='quiz-result'||S.view==='wrongbook'||S.view==='explainer'){
     if(k==='Escape') goHome();
   }
