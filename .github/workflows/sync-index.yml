@@ -1,0 +1,39 @@
+name: sync-index
+on:
+  push:
+    paths:
+      - .github/workflows/sync-index.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download and verify
+        run: |
+          curl -sSL "https://aka.doubaocdn.com/s/uUXXQLtjUp" -o index.html
+          SIZE=$(wc -c < index.html)
+          echo "size=$SIZE"
+          test "$SIZE" -eq 343791
+          grep -q "44,296" index.html
+          grep -q "212,650" index.html
+          echo "verify ok"
+
+      - name: Commit and push
+        run: |
+          git config user.name "index-sync-bot"
+          git config user.email "index-sync-bot@users.noreply.github.com"
+          git add index.html
+          if git diff --staged --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git commit -m "fix(ch6/ch7): 6-計6 折扣基礎、7-計2 移動平均詳解對齊答案"
+          git push
