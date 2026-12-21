@@ -335,6 +335,22 @@ body.dark .guide-steps li::before{color:#0b1512}
   .qbody .stmt .st-row{font-size:14.5px}
 }
 @media print{.topbtns,.fab,.back,.next-row{display:none}}
+/* --- 逐題勾選 --- */
+.pick-wrap{margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+.pick-head{display:flex;align-items:center;gap:6px;padding:9px 12px;background:var(--paper-2);font-size:12.5px;color:var(--ink-soft)}
+.pick-head .btn-sm{white-space:nowrap;padding:5px 9px;font-size:12px;line-height:1.25;flex:0 0 auto}
+.pick-head .grow{flex:1}
+.pick-list{max-height:340px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.pick-ch{display:flex;align-items:center;padding:6px 12px;border-top:1px solid var(--line);background:var(--paper-2)}
+.pick-chbtn{font-size:12.5px;font-weight:700;color:var(--teal-deep);background:none;border:0;padding:3px 0;cursor:pointer;text-align:left;width:100%}
+.pick-chbtn::after{content:"·全選/取消";font-weight:400;color:var(--ink-soft);font-size:11px}
+.pick-items{display:block}
+.pick-item{display:flex;align-items:flex-start;gap:8px;padding:9px 12px;border-top:1px dashed var(--line);cursor:pointer;font-size:13.5px;line-height:1.45}
+.pick-item:active{background:var(--paper-2)}
+.pick-item input{width:18px;height:18px;margin:1px 0 0;flex:0 0 auto;accent-color:var(--teal)}
+.pick-item.on{background:var(--teal-soft)}
+.pick-no{flex:0 0 auto;font-weight:700;color:var(--teal-deep);font-size:12.5px;min-width:46px}
+.pick-tx{flex:1;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -454,6 +470,7 @@ function toast(msg){
 const S = {
   view:'home',
   quiz:null, study:null, calc:null, browse:null,
+  pick: (function(){ const p=lsGet('picked', null)||{}; return { '簡答':p['簡答']||[], '選擇':p['選擇']||[], '計算':p['計算']||[] }; })(),
   expl:{ type:'選擇', chapter:'全部', q:'', flag:'all', page:1 },
   wbPage:1,
 };
@@ -573,6 +590,7 @@ function viewQuizSetup(){
         ${CH.map((c,i)=>`<button class="chip ${i===0?'on':''}" data-act="ch" data-val="${c}">${c}</button>`).join('')}
       </div>
     </div>
+    ${pickPanelHTML('選擇')}
     <div class="field">
       <label>題數</label>
       <div class="row">
@@ -769,6 +787,7 @@ function viewStudySetup(){
         ${CH.map((c,i)=>`<button class="chip ${i===0?'on':''}" data-act="ch" data-val="${c}">${c}</button>`).join('')}
       </div>
     </div>
+    ${pickPanelHTML('簡答')}
     <div class="field">
       <label class="toggle"><input type="checkbox" id="randomize" checked> 隨機排序</label>
     </div>
@@ -832,6 +851,7 @@ function viewCalcSetup(){
         ${CH.map((c,i)=>`<button class="chip ${i===0?'on':''}" data-act="ch" data-val="${c}">${c}</button>`).join('')}
       </div>
     </div>
+    ${pickPanelHTML('計算')}
     <div class="card" style="box-shadow:none;margin:0 0 14px;padding:12px">
       <div class="prog-list">
         ${CHS.map(ch=>{ const st=chapterStat(ch); const pct=st.total?Math.round(st.seen/st.total*100):0;
@@ -849,6 +869,8 @@ function doDraw(){
   if(!S.calc) S.calc={ current:null, count:0, chapter:'全部', recent:[], flipped:false, chartOpen:{} };
   const ch = S.calc.chapter || '全部';
   let pool = QUESTIONS.filter(q=>q.type==='計算' && !isPending(q) && (ch==='全部' || q.chapter===ch));
+  const pickedC=(S.pick&&S.pick['計算'])||[];
+  if(pickedC.length){ const p=pool.filter(q=>pickedC.indexOf(q.no)>=0); if(p.length) pool=p; }
   if(!pool.length) pool = QUESTIONS.filter(q=>q.type==='計算' && !isPending(q));
   const seen = S.calc.recent || [];
   let cand = pool.filter(q=>seen.indexOf(q.no)<0);
@@ -967,6 +989,34 @@ function renderSolveGuide(q, st, view){
 }
 
 // ============ 計算題瀏覽（上課速覽） ============
+function pickPanelHTML(type){
+  const list=QUESTIONS.filter(q=>q.type===type);
+  const sel=(S.pick&&S.pick[type])||[];
+  const chs=[]; list.forEach(q=>{ if(chs.indexOf(q.chapter)<0) chs.push(q.chapter); });
+  return `
+    <div class="field">
+      <label>指定題目（可複選・共 ${list.length} 題，已選 <b id="pickN-${type}">${sel.length}</b> 題）</label>
+      <div class="pick-wrap">
+        <div class="pick-head">
+          <span>點題勾選・有勾選以此為準</span><span class="grow"></span>
+          <button class="btn-ghost btn-sm" data-act="pickAll" data-val="${type}">全選</button>
+          <button class="btn-ghost btn-sm" data-act="pickNone" data-val="${type}">清除</button>
+        </div>
+        <div class="pick-list">
+          ${chs.map(ch=>{
+            const qs=list.filter(q=>q.chapter===ch);
+            return `<div class="pick-ch"><button class="pick-chbtn" data-act="pickChToggle" data-val="${type}|${ch}">${esc(ch)}（${qs.length}）</button></div>
+              <div class="pick-items">${qs.map(q=>`<label class="pick-item ${sel.indexOf(q.no)>=0?'on':''}">
+                <input type="checkbox" data-act="pickOne" data-val="${type}|${q.no}" ${sel.indexOf(q.no)>=0?'checked':''}>
+                <span class="pick-no">${esc(q.no)}</span>
+                <span class="pick-tx">${esc(q.text.length>26?q.text.slice(0,26)+'⋯':q.text)}</span>
+              </label>`).join('')}</div>`;
+          }).join('')}
+        </div>
+      </div>
+    </div>`;
+}
+
 function calcBrowseList(ch){
   let list=QUESTIONS.filter(q=>q.type==='計算');
   if(ch&&ch!=='全部') list=list.filter(q=>q.chapter===ch);
@@ -985,6 +1035,7 @@ function viewBrowseSetup(){
         ${CH.map((c,i)=>`<button class="chip ${i===0?'on':''}" data-act="browseCh" data-val="${c}">${c}</button>`).join('')}
       </div>
     </div>
+    ${pickPanelHTML('計算')}
     <div class="card" style="box-shadow:none;margin:0 0 14px;padding:12px">
       <div class="prog-list">
         ${CHS.map(ch=>{ const n=all.filter(q=>q.chapter===ch).length;
@@ -1802,6 +1853,48 @@ document.getElementById('app').addEventListener('click', e=>{
       if(t==='explainer') S.expl.page=1;
       S.view=t; render(); return;
     }
+    case 'pickOne': {
+      const sp=String(val).split('|'), type=sp[0], no=sp[1];
+      if(!S.pick) S.pick={'簡答':[],'選擇':[],'計算':[]};
+      const arr=S.pick[type]||(S.pick[type]=[]);
+      const i=arr.indexOf(no);
+      if(i>=0) arr.splice(i,1); else arr.push(no);
+      lsSet('picked', S.pick);
+      const lab=el.closest('.pick-item'); if(lab) lab.classList.toggle('on', arr.indexOf(no)>=0);
+      const n=document.querySelector('#pickN-'+type); if(n) n.textContent=arr.length;
+      return;
+    }
+    case 'pickAll': case 'pickNone': {
+      const type=val;
+      if(!S.pick) S.pick={'簡答':[],'選擇':[],'計算':[]};
+      S.pick[type] = act==='pickAll' ? QUESTIONS.filter(q=>q.type===type).map(q=>q.no) : [];
+      lsSet('picked', S.pick);
+      document.querySelectorAll('.pick-item input[data-act="pickOne"]').forEach(inp=>{
+        const p=String(inp.dataset.val).split('|'); if(p[0]!==type) return;
+        const on=S.pick[type].indexOf(p[1])>=0;
+        inp.checked=on; const lb=inp.closest('.pick-item'); if(lb) lb.classList.toggle('on',on);
+      });
+      const n=document.querySelector('#pickN-'+type); if(n) n.textContent=S.pick[type].length;
+      return;
+    }
+    case 'pickChToggle': {
+      const sp=String(val).split('|'), type=sp[0], ch=sp[1];
+      if(!S.pick) S.pick={'簡答':[],'選擇':[],'計算':[]};
+      const nos=QUESTIONS.filter(q=>q.type===type && q.chapter===ch).map(q=>q.no);
+      const arr=S.pick[type]||(S.pick[type]=[]);
+      const allIn=nos.every(n=>arr.indexOf(n)>=0);
+      if(allIn){ S.pick[type]=arr.filter(n=>nos.indexOf(n)<0); }
+      else { nos.forEach(n=>{ if(arr.indexOf(n)<0) arr.push(n); }); }
+      lsSet('picked', S.pick);
+      document.querySelectorAll('.pick-item input[data-act="pickOne"]').forEach(inp=>{
+        const p=String(inp.dataset.val).split('|');
+        if(p[0]!==type || nos.indexOf(p[1])<0) return;
+        const on=S.pick[type].indexOf(p[1])>=0;
+        inp.checked=on; const lb=inp.closest('.pick-item'); if(lb) lb.classList.toggle('on',on);
+      });
+      const n=document.querySelector('#pickN-'+type); if(n) n.textContent=S.pick[type].length;
+      return;
+    }
     case 'ch': {
       const box=el.parentElement; box.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));
       el.classList.add('on');
@@ -1820,6 +1913,8 @@ document.getElementById('app').addEventListener('click', e=>{
       const randomize=$('#randomize'); const wrongFirst=$('#wrongFirst');
       let list=QUESTIONS.filter(q=>q.type==='選擇');
       if(ch!=='全部') list=list.filter(q=>q.chapter===ch);
+      const pickedQ=(S.pick&&S.pick['選擇'])||[];
+      if(pickedQ.length){ const p=list.filter(q=>pickedQ.indexOf(q.no)>=0); if(p.length) list=p; }
       if(wrongFirst&&wrongFirst.checked){
         const wb=wrongBook();
         const w=list.filter(q=>wb.includes(q.no));
@@ -1855,6 +1950,8 @@ document.getElementById('app').addEventListener('click', e=>{
       const r=$('#randomize');
       let list=QUESTIONS.filter(q=>q.type==='簡答');
       if(ch!=='全部') list=list.filter(q=>q.chapter===ch);
+      const pickedS=(S.pick&&S.pick['簡答'])||[];
+      if(pickedS.length){ const p=list.filter(q=>pickedS.indexOf(q.no)>=0); if(p.length) list=p; }
       if(r&&r.checked) list=shuffle(list);
       S.study={ nos:list.map(q=>q.no), idx:0, flipped:false };
       S.view='study-play'; render(); return;
@@ -1927,7 +2024,10 @@ document.getElementById('app').addEventListener('click', e=>{
     }
     case 'startBrowse': {
       const ch=(document.querySelector('#browseCh .chip.on')||{}).dataset?.val || '全部';
-      const list=calcBrowseList(ch);
+      const pickedB=(S.pick&&S.pick['計算'])||[];
+      const list = pickedB.length
+        ? QUESTIONS.filter(q=>q.type==='計算' && pickedB.indexOf(q.no)>=0)
+        : calcBrowseList(ch);
       if(!list.length){ toast('這個範圍目前沒有計算題'); return; }
       S.browse={ chapter:ch, nos:list.map(q=>q.no), idx:0, flipped:false, chartOpen:{} };
       S.view='browse-play'; render(); return;
